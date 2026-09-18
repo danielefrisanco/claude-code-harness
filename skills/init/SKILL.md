@@ -18,7 +18,9 @@ Steps (skip any that already exist; never overwrite user files without asking):
    the few values that matter most: base branch name (detect current default branch and propose it), test command,
    lint command. Update `harness.yaml` accordingly; leave everything else at defaults.
 3. Create `tasks/` with a `.gitkeep`, and `.harness/rules/` populated by copying `${CLAUDE_PLUGIN_ROOT}/rules/*.md`
-   (these are the project's editable copies). Create `.harness/progress.md` from `${CLAUDE_PLUGIN_ROOT}/templates/progress.md`.
+   (these are the project's editable copies, including `dependencies.md` — the license/versioning policy).
+   Create `.harness/progress.md` from `${CLAUDE_PLUGIN_ROOT}/templates/progress.md`, and empty
+   `.harness/audits/` and `.harness/plans/` directories (each with a `.gitkeep`) for `/harness:audit` and `/harness:plan`.
 4. Append `${CLAUDE_PLUGIN_ROOT}/templates/CLAUDE.snippet.md` to `./CLAUDE.md` (create it if missing) — show the user what will be added first.
 5. Validate: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/task.py" config tasks` must print JSON.
 6. Commit the setup on the current branch is allowed this once **only if** the user agrees: `chore(harness): initialise harness [TASK-000]`.

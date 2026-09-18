@@ -77,9 +77,55 @@ behavior:
   review_required: true         # /complete-task runs the reviewer agent before marking done
   progress_file: .harness/progress.md
   rules_dir: .harness/rules
+  audits_dir: .harness/audits
+  plans_dir: .harness/plans
 
 models:
   explorer: haiku
   task_writer: sonnet
   reviewer: sonnet
   executor: inherit
+  auditor: sonnet
+  planner: sonnet
+
+# Semantic Versioning (semver.org). Source of truth = annotated git tags; version.py derives the
+# next version from Conventional Commits since the last tag (feat -> minor, fix/perf -> patch,
+# "type!:" or a BREAKING CHANGE footer -> major). Nothing is pushed automatically (git.allow_push).
+versioning:
+  scheme: semver
+  tag_pattern: "v{version}"     # placeholder: {version} -> 1.4.0
+  initial_version: "0.1.0"      # used for the first release if no tag exists yet
+  changelog_file: CHANGELOG.md  # Keep a Changelog (keepachangelog.com) format
+  manifest_file: ""             # optional: package.json / pyproject.toml / Cargo.toml / VERSION to
+                                 # keep in sync with the tag; leave empty if the project has none
+
+# Policy for adding third-party libraries: license compatibility first, then maintenance signals.
+# license_check.py resolves a package's SPDX license from its registry (PyPI/npm/crates.io) and
+# classifies it against the lists below. Default stance is permissive-only: anything not
+# recognisably permissive requires the user's explicit approval before it's added.
+dependencies:
+  license_policy: permissive    # permissive | permissive+weak-copyleft | any — documents the stance;
+                                 # the allow/review/disallow lists below are what's actually enforced
+  allowed_licenses:              # added without asking
+    - MIT
+    - Apache-2.0
+    - BSD-2-Clause
+    - BSD-3-Clause
+    - ISC
+    - 0BSD
+    - Unlicense
+    - Python-2.0
+    - Zlib
+  review_required_licenses:      # ask the user before adding; explain the obligation
+    - MPL-2.0
+    - LGPL-2.1
+    - LGPL-3.0
+    - EPL-2.0
+    - CC0-1.0
+  disallowed_licenses:            # never add without the user overriding this file first
+    - GPL-2.0
+    - GPL-3.0
+    - AGPL-3.0
+    - SSPL-1.0
+    - BUSL-1.1
+  vuln_scan_command: ""          # e.g. "npm audit --omit=dev", "pip-audit", "cargo audit" — run by /harness:audit if set

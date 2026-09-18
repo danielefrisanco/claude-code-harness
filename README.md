@@ -19,21 +19,30 @@ harness/
 │   ├── handoff         progress note + log entry + commit so the next session resumes instantly
 │   ├── resume          read active task, notes, git log; propose next step
 │   ├── list-tasks / task / update-task
-│   └── rules           show / edit harness.yaml and .harness/rules/*.md
+│   ├── rules           show / edit harness.yaml and .harness/rules/*.md
+│   ├── audit           auditor agent → security/license/version/test/tech-debt report in .harness/audits/
+│   ├── plan            planner agent → phased plan (from an audit or free text) in .harness/plans/
+│   ├── plan-to-tasks   materialize a plan's work items into TASK-*.yaml, wired with depends_on
+│   ├── add-dependency  license_check.py verdict on a candidate library before it's installed
+│   └── release         semver bump from Conventional Commits, changelog, local git tag (no push)
 ├── agents/
 │   ├── explorer        haiku, read-only: find things without polluting the main context
 │   ├── task-writer     sonnet, read-only: drafts spec + open questions
 │   ├── executor        inherits model: implements one task, commits, records notes; asks instead of guessing
-│   └── reviewer        sonnet, read-only: verdict against acceptance criteria + rules
+│   ├── reviewer        sonnet, read-only: verdict against acceptance criteria + rules
+│   ├── auditor         sonnet, read-only: security/dependency-license/version/test/tech-debt audit
+│   └── planner          sonnet, read-only: audit/goal → phased plan with sequenced work items
 ├── hooks/hooks.json
 ├── scripts/
-│   ├── task.py         deterministic task bookkeeping CLI (new/get/list/set/note/criteria/branch-name/validate/config)
+│   ├── task.py           deterministic task bookkeeping CLI (new/get/list/set/note/criteria/branch-name/validate/config)
+│   ├── version.py        deterministic semver CLI (current/next/changelog/sync-manifest/tag) — tags are the source of truth
+│   ├── license_check.py  resolves a package's SPDX license (PyPI/npm/crates.io) and classifies it against dependencies policy
 │   ├── guard_secrets.py  PreToolUse: blocks reading/grepping/editing secrets & git-ignored files, env dumps
 │   ├── guard_git.py      PreToolUse: blocked commands, no push, no commits on protected branches, message format, branch names
 │   ├── post_edit.py      PostToolUse: optional formatter on edited files
 │   ├── session_start.py  SessionStart: compact briefing (active task, last progress)
 │   └── stop_check.py     Stop: reminder if a task is in progress with uncommitted changes
-├── rules/              default rules copied into each project's .harness/rules/ (edit them there)
+├── rules/              default rules copied into each project's .harness/rules/ (edit them there; includes dependencies.md)
 └── templates/          task.yaml, CLAUDE.snippet.md, progress.md
 ```
 
@@ -90,6 +99,38 @@ notes:
 
 `git log -- tasks/TASK-001-*.yaml` is the task's full history.
 
+## Auditing, planning and releasing
+
+For work that's bigger than one task, or that starts from "what shape is this codebase in" rather
+than a known task:
+
+```
+/harness:audit [area]                    auditor agent → .harness/audits/AUDIT-...md
+                                          (security, dependency licenses, outdated/vulnerable packages,
+                                           versioning hygiene, test coverage, tech debt)
+/harness:plan <audit path | goal>        planner agent → .harness/plans/PLAN-...md
+                                          (phased, sequenced work items with draft acceptance criteria)
+/harness:plan-to-tasks <plan path>       TASK-*.yaml per work item, wired with depends_on
+   ... then the normal /harness:refine-task → start-task → commit → complete-task loop ...
+```
+
+Adding a library goes through a license check first, against the allow/review/disallow lists in
+`harness.yaml` → `dependencies.*` (default: permissive licenses — MIT/Apache-2.0/BSD/ISC/… — are
+pre-approved; anything else needs your explicit sign-off):
+
+```
+/harness:add-dependency <package> [pypi|npm|cargo]
+```
+
+Cutting a release is deterministic, not vibes: `version.py` reads git tags as the source of truth,
+computes the next [SemVer](https://semver.org/) version from Conventional Commits since the last tag
+(`feat`→minor, `fix`/`perf`→patch, `type!:`/`BREAKING CHANGE:`→major), and writes a
+[Keep a Changelog](https://keepachangelog.com/) entry:
+
+```
+/harness:release [patch|minor|major]     compute next version, update CHANGELOG.md, tag locally (never pushes)
+```
+
 ## What is enforced by hooks (cannot be talked around)
 
 | Guard | Config key |
@@ -111,7 +152,8 @@ Hooks re-read it on every tool call, so edits apply immediately. `/harness:rules
 
 Most useful knobs: `git.base_branch`, `git.commit.types`, `git.commit.require_task_ref`, `checks.test_command`,
 `checks.format_on_edit`, `behavior.execution_mode` (`main` = work in your session, `subagent` = autonomous executor),
-`behavior.review_required`, `models.*`.
+`behavior.review_required`, `models.*`, `versioning.*` (tag pattern, changelog, optional manifest file to sync),
+`dependencies.*` (allowed/review/disallowed licenses, optional vuln scan command).
 
 ## Not an MCP server
 
