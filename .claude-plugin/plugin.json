@@ -6,5 +6,6 @@
   "author": {
     "name": "Daniele Frisanco"
   },
+  "license": "MIT",
   "hooks": "./hooks/hooks.json"
 }

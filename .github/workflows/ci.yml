@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pyyaml
+
+      - name: Byte-compile all hook/CLI scripts
+        run: python3 -m py_compile scripts/*.py
+
+      - name: hooks.json is valid JSON
+        run: python3 -c "import json; json.load(open('hooks/hooks.json'))"
+
+      - name: plugin.json / marketplace.json are valid JSON
+        run: |
+          python3 -c "import json; json.load(open('.claude-plugin/plugin.json'))"
+          python3 -c "import json; json.load(open('.claude-plugin/marketplace.json'))"
+
+      - name: harness.example.yaml parses
+        run: python3 -c "import yaml; yaml.safe_load(open('harness.example.yaml'))"
+
+      - name: Every skill/agent has valid YAML frontmatter
+        run: |
+          python3 - <<'EOF'
+          import re, sys, glob, yaml
+
+          bad = []
+          for f in glob.glob("skills/*/SKILL.md") + glob.glob("agents/*.md"):
+              text = open(f).read()
+              m = re.match(r"^---\n(.*?)\n---\n", text, re.S)
+              if not m:
+                  bad.append((f, "missing --- frontmatter block"))
+                  continue
+              try:
+                  fm = yaml.safe_load(m.group(1))
+              except yaml.YAMLError as e:
+                  bad.append((f, str(e)))
+                  continue
+              if not fm.get("name"):
+                  bad.append((f, "frontmatter missing 'name'"))
+              if not fm.get("description"):
+                  bad.append((f, "frontmatter missing 'description'"))
+
+          if bad:
+              for f, reason in bad:
+                  print(f"::error file={f}::{reason}")
+              sys.exit(1)
+          print(f"OK: validated frontmatter in {len(glob.glob('skills/*/SKILL.md')) + len(glob.glob('agents/*.md'))} files")
+          EOF
+
+      - name: guard scripts behave on empty/non-Bash hook input
+        run: |
+          echo '{}' | python3 scripts/guard_secrets.py
+          echo '{}' | python3 scripts/guard_git.py
+          echo '{}' | python3 scripts/guard_tasks.py
+          echo '{"tool_name":"Read","tool_input":{}}' | python3 scripts/guard_secrets.py
+
+      - name: task.py end-to-end smoke test (new/get/list/set/note/validate)
+        run: |
+          set -e
+          tmp=$(mktemp -d)
+          cd "$tmp"
+          git init -q -b main
+          git config user.email ci@example.com
+          git config user.name ci
+          cp "$GITHUB_WORKSPACE/harness.example.yaml" harness.yaml
+          export CLAUDE_PLUGIN_ROOT="$GITHUB_WORKSPACE"
+          TASKPY="python3 $GITHUB_WORKSPACE/scripts/task.py"
+          $TASKPY new --title "CI smoke task" --type chore --criteria "it runs in CI"
+          $TASKPY list
+          $TASKPY get TASK-001
+          $TASKPY validate
+          $TASKPY set TASK-001 status=in_progress
+          $TASKPY note TASK-001 "started by CI"
+          $TASKPY set TASK-001 status=review
+          $TASKPY note TASK-001 "REVIEW: PASS — ci smoke"
+          $TASKPY set TASK-001 status=done
+
+      - name: version.py end-to-end smoke test
+        run: |
+          set -e
+          tmp=$(mktemp -d)
+          cd "$tmp"
+          git init -q -b main
+          git config user.email ci@example.com
+          git config user.name ci
+          cp "$GITHUB_WORKSPACE/harness.example.yaml" harness.yaml
+          git add -A && git commit -q -m "chore: init"
+          echo "# ci smoke edit" >> harness.yaml && git add -A && git commit -q -m "feat(core): add x"
+          export CLAUDE_PLUGIN_ROOT="$GITHUB_WORKSPACE"
+          VERPY="python3 $GITHUB_WORKSPACE/scripts/version.py"
+          $VERPY current
+          $VERPY next
+          $VERPY changelog --version 0.1.0 --write
+          test -f CHANGELOG.md
+          $VERPY tag --version 0.1.0
+          git tag --list | grep -q v0.1.0
