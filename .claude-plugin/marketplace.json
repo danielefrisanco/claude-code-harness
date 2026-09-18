@@ -1,0 +1,14 @@
+{
+  "name": "harness",
+  "owner": {
+    "name": "Daniele Frisanco"
+  },
+  "plugins": [
+    {
+      "name": "harness",
+      "source": "./",
+      "description": "Task-driven development harness with git-tracked tasks, guardrails and agents."
+    }
+  ],
+  "description": "Task-driven development harness for Claude Code"
+}

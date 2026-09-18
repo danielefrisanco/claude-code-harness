@@ -1,0 +1,10 @@
+# Task template. Pass to /harness:create-task as a file path, or paste inline (YAML or JSON).
+title: Short imperative title            # required
+type: feat                               # feat | fix | chore | docs | refactor | test | perf
+priority: medium                         # low | medium | high | critical
+depends_on: []                           # e.g. [TASK-003]
+context: |
+  Why this task exists, relevant background, links, constraints, non-goals.
+acceptance_criteria:                     # concrete, verifiable statements
+  - "..."
+plan: []                                 # optional ordered steps, can be filled by /harness:refine-task

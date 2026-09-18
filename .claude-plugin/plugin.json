@@ -1,0 +1,10 @@
+{
+  "name": "harness",
+  "displayName": "Harness",
+  "version": "0.1.0",
+  "description": "Task-driven development harness: git-tracked task files, configurable git/commit rules, secret guards, and planner/executor/reviewer agents.",
+  "author": {
+    "name": "Daniele Frisanco"
+  },
+  "hooks": "./hooks/hooks.json"
+}
