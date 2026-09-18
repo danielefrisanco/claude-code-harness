@@ -142,6 +142,10 @@ computes the next [SemVer](https://semver.org/) version from Conventional Commit
 | No commit / rebase / merge on protected branches | `git.protected_branches`, `git.allow_commit_on_protected` |
 | Commit subject must be `type(scope): summary`, ≤ 72 chars, message must reference a task id | `git.commit.*` |
 | New branches must match the pattern | `git.branch_pattern` |
+| Task status transitions follow a state machine (e.g. `done` only from `review`) | `tasks.gates.allowed_transitions`, `.enforce_state_machine` |
+| Can't start a task (`-> in_progress`) with empty acceptance criteria | `tasks.gates.require_acceptance_criteria_before_start` |
+| Can't start a task whose `depends_on` aren't all `done` | `tasks.gates.require_dependencies_done` |
+| Can't mark a task `done` without a recorded reviewer PASS | `tasks.gates.require_review_pass`, `behavior.review_required` |
 
 Everything else (coding style, when to ask, definition of done) is in `.harness/rules/*.md`, which the agents read and you can edit freely.
 

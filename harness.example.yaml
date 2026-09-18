@@ -9,6 +9,23 @@ tasks:
   commit_task_files: true       # commit task file changes automatically (create/start/complete)
   require_acceptance_criteria: true   # /create-task asks for criteria if missing
 
+  # Hard gates on status transitions, enforced by scripts/guard_tasks.py (a PreToolUse hook on
+  # `task.py set <id> status=...`) — not a rule the agent is trusted to follow, a blocked command.
+  gates:
+    enforce_state_machine: true             # only the transitions below are permitted
+    allowed_transitions:
+      todo: [in_progress, blocked, cancelled]
+      # in_progress -> done is state-machine-legal (needed when behavior.review_required: false);
+      # when review *is* required, require_review_pass below still forces going through `review` first.
+      in_progress: [review, done, blocked, cancelled, todo]
+      review: [done, in_progress, blocked, cancelled]
+      blocked: [todo, in_progress, cancelled]
+      done: []                              # terminal; edit this list if you need to reopen tasks
+      cancelled: []                         # terminal
+    require_acceptance_criteria_before_start: true   # todo|blocked -> in_progress needs criteria
+    require_dependencies_done: true                   # -> in_progress needs every depends_on id status=done
+    require_review_pass: true                          # -> done needs a "REVIEW: PASS" note (see behavior.review_required)
+
 git:
   base_branch: main             # branch tasks start from
   protected_branches: [main, master]
