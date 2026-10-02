@@ -56,13 +56,13 @@ harness/
 Requirements: Claude Code ≥ 2.1, Python 3.10+, PyYAML (`pip install pyyaml` or `apt install python3-yaml`), git.
 
 ```bash
-# from a local clone
-git clone https://github.com/<your-org>/harness.git
-claude --plugin-dir /path/to/harness            # try it for one session
-
-# or install permanently — this folder is its own marketplace
-claude plugin marketplace add /path/to/harness   # local clone, or a git URL once pushed
+# install permanently — this repo is its own marketplace
+claude plugin marketplace add danielefrisanco/claude-code-harness   # or a local clone's path
 claude plugin install harness@harness
+
+# or try a local clone for one session
+git clone https://github.com/danielefrisanco/claude-code-harness.git
+claude --plugin-dir ./claude-code-harness
 ```
 
 Then in any project: `/harness:init`.

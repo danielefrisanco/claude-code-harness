@@ -6,6 +6,8 @@
   "author": {
     "name": "Daniele Frisanco"
   },
+  "homepage": "https://github.com/danielefrisanco/claude-code-harness",
+  "repository": "https://github.com/danielefrisanco/claude-code-harness",
   "license": "MIT",
   "hooks": "./hooks/hooks.json"
 }
