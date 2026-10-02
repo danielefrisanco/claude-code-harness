@@ -7,11 +7,13 @@ harness.yaml (plugin defaults apply) so secrets are protected everywhere.
 """
 from __future__ import annotations
 
+import os
 import re
 import shlex
+from pathlib import Path
 
 from harness_lib import (allow, cfg_get, deny, find_project_root, git_ignored, load_config,
-                         matches_any, read_hook_input, rel_to)
+                         matches_any, nested_checkout_root, read_hook_input, rel_to)
 
 FILE_TOOLS = {"Read", "Edit", "Write", "MultiEdit", "NotebookEdit", "Glob", "Grep"}
 READERS = {"cat", "less", "more", "head", "tail", "bat", "grep", "rg", "ag", "sed", "awk", "cut",
@@ -22,8 +24,14 @@ ENV_DUMP = re.compile(r"(^|[;&|]\s*)(env|printenv|set|export|declare\s+-x|typese
 ENV_ECHO = re.compile(r"\becho\b[^;&|]*\$\{?[A-Z0-9_]*(KEY|TOKEN|SECRET|PASS|PASSWORD|PWD|CREDENTIAL|AUTH)[A-Z0-9_]*\}?", re.I)
 
 
-def path_blocked(root, cfg, path: str) -> str | None:
-    rel = rel_to(root, path)
+def path_blocked(root, cfg, path: str, cwd: str | None = None) -> str | None:
+    p = Path(path).expanduser()
+    if not p.is_absolute():
+        p = Path(cwd or os.getcwd()) / p
+    # a file inside a worktree nested in the project (e.g. .claude/worktrees/<agent>) is judged
+    # against that checkout's own .gitignore, not the main checkout's
+    root = nested_checkout_root(root.resolve() if root else None, p.resolve()) or root
+    rel = rel_to(root, str(p))
     if matches_any(rel, cfg_get(cfg, "secrets.allow_globs", [])):
         return None
     hit = matches_any(rel, cfg_get(cfg, "secrets.deny_globs", []))
@@ -48,7 +56,7 @@ def main() -> None:
         if tool == "Glob" and inp.get("pattern"):
             candidates.append(inp["pattern"])
         for c in candidates:
-            why = path_blocked(root, cfg, c)
+            why = path_blocked(root, cfg, c, data.get("cwd"))
             if why:
                 deny(f"{why}. Secrets are off-limits; use placeholder values instead. "
                      f"Edit secrets.allow_globs in harness.yaml if this is a false positive.")
@@ -72,7 +80,7 @@ def main() -> None:
             if not t or t.startswith("-") or len(t) > 300:
                 continue
             if "/" in t or "." in t:
-                why = path_blocked(root, cfg, t)
+                why = path_blocked(root, cfg, t, data.get("cwd"))
                 if why:
                     deny(f"{why} (in command: {cmd[:120]!r})")
         allow()

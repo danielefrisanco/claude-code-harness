@@ -21,12 +21,12 @@ will report a clearer error (e.g. "task not found").
 from __future__ import annotations
 
 import re
-import shlex
 from pathlib import Path
 
 import yaml
 
-from harness_lib import allow, cfg_get, deny, find_project_root, is_harness_project, load_config, read_hook_input
+from harness_lib import (allow, cfg_get, command_segments, deny, find_project_root, is_harness_project,
+                         load_config, read_hook_input)
 
 DEFAULT_TRANSITIONS = {
     # in_progress -> done is state-machine-legal (needed when behavior.review_required is false);
@@ -68,22 +68,11 @@ def load_task(p: Path) -> dict | None:
         return None
 
 
-def extract_set_calls(cmd: str) -> list[tuple[str, dict]]:
-    """Find every `... task.py set <id> key=value ...` invocation in a (possibly chained) command."""
-    try:
-        tokens = shlex.split(cmd, posix=True)
-    except ValueError:
-        return []
-    segments, cur = [], []
-    for t in tokens:
-        if t in ("&&", "||", ";", "|"):
-            segments.append(cur); cur = []
-        else:
-            cur.append(t)
-    segments.append(cur)
-
+def extract_set_calls(cmd: str, cwd: str | None = None) -> list[tuple[Path, str, dict]]:
+    """Find every `... task.py set <id> key=value ...` invocation in a (possibly chained) command,
+    with the directory it runs in (`cd <worktree> && task.py set ...` acts on that worktree)."""
     calls = []
-    for seg in segments:
+    for where, seg in command_segments(cmd, cwd):
         if not any(t.endswith("task.py") for t in seg) or "set" not in seg:
             continue
         i = seg.index("set")
@@ -93,7 +82,7 @@ def extract_set_calls(cmd: str) -> list[tuple[str, dict]]:
         task_id = rest[0]
         pairs = {k: v for kv in rest[1:] if "=" in kv for k, v in [kv.split("=", 1)]}
         if pairs:
-            calls.append((task_id, pairs))
+            calls.append((where, task_id, pairs))
     return calls
 
 
@@ -104,15 +93,15 @@ def main() -> None:
     cmd = (data.get("tool_input", {}) or {}).get("command", "") or ""
     if "task.py" not in cmd or "set" not in cmd:
         allow()
-    root = find_project_root(data.get("cwd"))
-    if not is_harness_project(root):
-        allow()
-    cfg = load_config(root)
 
-    for task_id, pairs in extract_set_calls(cmd):
+    for where, task_id, pairs in extract_set_calls(cmd, data.get("cwd")):
         new_status = pairs.get("status")
         if not new_status:
             continue
+        root = find_project_root(where)
+        if not is_harness_project(root):
+            continue
+        cfg = load_config(root)
         p = find_task_file(root, cfg, task_id)
         if not p:
             continue

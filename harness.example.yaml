@@ -5,7 +5,11 @@ tasks:
   dir: tasks                    # where TASK-*.yaml files live (tracked in git)
   id_prefix: TASK
   id_width: 3                   # TASK-001
-  single_active: true           # only one task may be in_progress at a time
+  wip_limit: 3                  # max tasks in_progress at once, counted across all branches and
+                                 # worktrees (0 = no limit). Leave room for one foreground + one
+                                 # background task if you use /harness:run-task --background.
+                                 # (Replaces `single_active`; an explicit `single_active: true` in an
+                                 # older harness.yaml still means a limit of 1 until you set this.)
   commit_task_files: true       # commit task file changes automatically (create/start/complete)
   require_acceptance_criteria: true   # /create-task asks for criteria if missing
 
@@ -90,7 +94,10 @@ checks:
 
 behavior:
   ask_when_unclear: true        # agents must ask (AskUserQuestion) instead of guessing
-  execution_mode: main          # main | subagent — where /start-task runs the implementation
+  execution_mode: main          # where /start-task runs the implementation:
+                                 #   main       — in your session, in your checkout
+                                 #   subagent   — executor agent in an isolated worktree; you wait for it
+                                 #   background — same, but you keep working (switch tasks, chat) meanwhile
   review_required: true         # /complete-task runs the reviewer agent before marking done
   progress_file: .harness/progress.md
   rules_dir: .harness/rules

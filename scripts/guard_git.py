@@ -6,13 +6,16 @@
 - no commit on protected branches unless git.allow_commit_on_protected
 - commit message format (conventional types, subject length, task reference)
 - new branch names must follow git.branch_pattern
+
+Each git call is judged in the checkout it acts on — following `cd <dir> &&` and `git -C <dir>` —
+so a commit made inside a task worktree is checked against that worktree's branch and config,
+not the session's.
 """
 from __future__ import annotations
 
 import re
-import shlex
 
-from harness_lib import (active_task_id, allow, cfg_get, deny, find_project_root, git,
+from harness_lib import (active_task_id, allow, cfg_get, deny, find_project_root, git, git_invocations,
                          is_harness_project, load_config, read_hook_input)
 
 
@@ -55,45 +58,27 @@ def main() -> None:
     if data.get("tool_name") != "Bash":
         allow()
     cmd = (data.get("tool_input", {}) or {}).get("command", "") or ""
-    root = find_project_root(data.get("cwd"))
-    cfg = load_config(root)
+    cwd = data.get("cwd")
+    session_cfg = load_config(find_project_root(cwd))
 
-    for pat in cfg_get(cfg, "git.blocked_commands", []):
+    for pat in cfg_get(session_cfg, "git.blocked_commands", []):
         if re.search(pat, cmd):
             deny(f"command matches git.blocked_commands pattern /{pat}/. "
                  "If you really need this, ask the user to run it themselves.")
 
     if not re.search(r"\bgit\b", cmd):
         allow()
-    # only enforce workflow rules inside a harness project
-    if not is_harness_project(root):
-        allow()
 
-    try:
-        tokens = shlex.split(cmd, posix=True)
-    except ValueError:
-        tokens = cmd.split()
-
-    # split on shell separators and inspect every git invocation
-    segments, cur = [], []
-    for t in tokens:
-        if t in ("&&", "||", ";", "|"):
-            segments.append(cur); cur = []
-        else:
-            cur.append(t)
-    segments.append(cur)
-
-    branch = git(root, "rev-parse", "--abbrev-ref", "HEAD")
-    protected = cfg_get(cfg, "git.protected_branches", [])
-    active_id = active_task_id(root)
-
-    for seg in segments:
-        if not seg or seg[0] != "git":
-            # allow `git -C dir ...`
-            continue
-        args = [a for a in seg[1:] if not a.startswith("-C")]
+    for where, args in git_invocations(cmd, cwd):
         if not args:
             continue
+        root = find_project_root(where)
+        # only enforce workflow rules inside a harness project
+        if not is_harness_project(root):
+            continue
+        cfg = load_config(root)
+        branch = git(where, "rev-parse", "--abbrev-ref", "HEAD")
+        protected = cfg_get(cfg, "git.protected_branches", [])
         sub = args[0]
 
         if sub == "push" and not cfg_get(cfg, "git.allow_push", False):
@@ -103,7 +88,7 @@ def main() -> None:
             if branch in protected and not cfg_get(cfg, "git.allow_commit_on_protected", False):
                 deny(f"committing on protected branch '{branch}' is not allowed. "
                      "Start a task (/harness:start-task) or create a branch first.")
-            why = check_commit(cfg, commit_message(args), active_id)
+            why = check_commit(cfg, commit_message(args), active_task_id(root))
             if why:
                 deny(why)
 
@@ -116,6 +101,8 @@ def main() -> None:
             new_branch = args[args.index(flag) + 1] if args.index(flag) + 1 < len(args) else None
         elif sub == "branch" and len(args) > 1 and not args[1].startswith("-"):
             new_branch = args[1]
+        elif sub == "worktree" and len(args) > 1 and args[1] == "add" and "-b" in args:
+            new_branch = args[args.index("-b") + 1] if args.index("-b") + 1 < len(args) else None
         if new_branch:
             pat = cfg_get(cfg, "git.branch_pattern", "task/{num}-{slug}")
             rx = "^" + re.escape(pat).replace(r"\{id\}", r"[A-Z]+-\d+").replace(r"\{id_lower\}", r"[a-z]+-\d+") \

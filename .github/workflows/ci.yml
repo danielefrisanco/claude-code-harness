@@ -29,12 +29,17 @@ jobs:
       - name: harness.example.yaml parses
         run: python3 -c "import yaml; yaml.safe_load(open('harness.example.yaml'))"
 
-      - name: Every skill/agent has valid YAML frontmatter
+      - name: Every skill/agent/output style has valid YAML frontmatter
         run: |
           python3 - <<'EOF'
           import re, sys, glob, yaml
 
           bad = []
+          for f in glob.glob("output-styles/*.md"):
+              m = re.match(r"^---\n(.*?)\n---\n", open(f).read(), re.S)
+              fm = yaml.safe_load(m.group(1)) if m else None
+              if not fm or not fm.get("name") or not fm.get("description"):
+                  bad.append((f, "output style needs frontmatter with name and description"))
           for f in glob.glob("skills/*/SKILL.md") + glob.glob("agents/*.md"):
               text = open(f).read()
               m = re.match(r"^---\n(.*?)\n---\n", text, re.S)
@@ -85,6 +90,68 @@ jobs:
           $TASKPY set TASK-001 status=review
           $TASKPY note TASK-001 "REVIEW: PASS — ci smoke"
           $TASKPY set TASK-001 status=done
+
+      - name: board / write-guard / wip_limit / isolation pre-flight across branches and worktrees
+        run: |
+          set -e
+          tmp=$(mktemp -d)
+          cd "$tmp"
+          git init -q -b main
+          git config user.email ci@example.com
+          git config user.name ci
+          cp "$GITHUB_WORKSPACE/harness.example.yaml" harness.yaml
+          mkdir -p .harness/rules && cp "$GITHUB_WORKSPACE"/rules/*.md .harness/rules/
+          export CLAUDE_PLUGIN_ROOT="$GITHUB_WORKSPACE"
+          T="python3 $GITHUB_WORKSPACE/scripts/task.py"
+          $T new --title "First task" --criteria "one" >/dev/null
+          $T new --title "Second task" --criteria "two" >/dev/null
+          git add -A && git commit -qm "chore: init"
+          # TASK-001 started on its own branch; main still holds the stale todo copy
+          git switch -qc "$($T branch-name 1)"
+          $T set 1 status=in_progress && git commit -qam "chore(tasks): start TASK-001"
+          git switch -q main
+          $T board | tee board.txt
+          grep -E "TASK-001 +in_progress .*branch task/001-first-task" board.txt
+          $T get 1 | grep -q "status: in_progress"
+          # writing the stale copy from main must be refused
+          if $T note 1 "from main"; then echo "write-guard did not refuse"; exit 1; fi
+          # pre-flight: branch free and complete -> ok; .claude/worktrees/ excluded locally
+          $T prepare-isolation 1
+          git check-ignore -q --no-index .claude/worktrees/x
+          # a worktree holding TASK-002's branch is reported by the board and blocks pre-flight there
+          git branch "$($T branch-name 2)" main
+          git worktree add -q .claude/worktrees/two "$($T branch-name 2)"
+          (cd .claude/worktrees/two && $T set 2 status=in_progress && git commit -qam "chore(tasks): start TASK-002")
+          $T board | grep -E "TASK-002 +in_progress .*worktree .claude/worktrees/two"
+          if $T prepare-isolation 2; then echo "pre-flight ignored a held branch"; exit 1; fi
+          # wip_limit: 2 in progress, limit 2 -> a third start is refused
+          printf '\ntasks:\n  wip_limit: 2\n' >> harness.yaml
+          $T new --title "Third task" --criteria "three" >/dev/null
+          if $T set 3 status=in_progress; then echo "wip_limit not enforced"; exit 1; fi
+          echo "OK"
+
+      - name: guards judge each git call in the checkout it acts on
+        run: |
+          set -e
+          tmp=$(mktemp -d)
+          cd "$tmp"
+          git init -q -b main
+          git config user.email ci@example.com
+          git config user.name ci
+          cp "$GITHUB_WORKSPACE/harness.example.yaml" harness.yaml
+          git add -A && git commit -qm "chore: init"
+          git worktree add -q -b task/001-x wt main
+          export CLAUDE_PLUGIN_ROOT="$GITHUB_WORKSPACE"
+          hook() {  # hook <script> <command> <cwd> -> exit code
+            python3 -c 'import json,sys; print(json.dumps({"tool_name":"Bash","tool_input":{"command":sys.argv[1]},"cwd":sys.argv[2]}))' "$2" "$3" \
+              | python3 "$GITHUB_WORKSPACE/scripts/$1" >/dev/null 2>&1 && echo 0 || echo $?
+          }
+          test "$(hook guard_git.py 'git -C . commit -m "anything"' "$PWD")" = 2        # -C no longer bypasses checks
+          test "$(hook guard_git.py 'git commit -m "feat(x): y" -m "Task: TASK-001"' "$PWD")" = 2   # main is protected
+          test "$(hook guard_git.py 'cd wt && git commit -m "feat(x): y" -m "Task: TASK-001"' "$PWD")" = 0
+          test "$(hook guard_git.py 'git -C wt commit -m "no format"' "$PWD")" = 2
+          test "$(hook guard_git.py 'git commit -m "fix(x): y" -m "Task: TASK-001"' "$PWD/wt")" = 0
+          echo "OK"
 
       - name: version.py end-to-end smoke test
         run: |

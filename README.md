@@ -8,17 +8,20 @@ small agents split the work so the main context stays lean.
 harness/
 ├── .claude-plugin/plugin.json      # plugin manifest (+ marketplace.json to install from this folder)
 ├── harness.example.yaml            # ALL defaults — copy to your project as harness.yaml and override what you like
+├── output-styles/harness.md        # "harness:Harness" output style: terminal-first replies (status heading, Needs you last)
 ├── skills/                         # /harness:<name>
 │   ├── init            set up a project (config, tasks/, rules, progress log, CLAUDE.md snippet)
 │   ├── create-task     tasks/TASK-NNN-slug.yaml from a yaml/json file, inline yaml/json, or free text
 │   ├── refine-task     task-writer agent grounds the task in the codebase, asks you the open questions
 │   ├── start-task      preconditions → branch from base → status in_progress → work (here or via executor)
-│   ├── run-task        autonomous execution by the executor agent
+│   ├── switch-task     commit + note the current task, check out another one (or start it) — never stashes
+│   ├── run-task        executor agent in its own git worktree; foreground, or --background while you keep working
 │   ├── commit          Conventional Commit with task trailer, explicit staging, hook-checked
 │   ├── complete-task   tests + lint → reviewer agent PASS/FAIL → done → progress log → commit
 │   ├── handoff         progress note + log entry + commit so the next session resumes instantly
 │   ├── resume          read active task, notes, git log; propose next step
-│   ├── list-tasks / task / update-task
+│   ├── list-tasks      task board across all branches and worktrees (live status + where each task lives)
+│   ├── task / update-task
 │   ├── rules           show / edit harness.yaml and .harness/rules/*.md
 │   ├── audit           auditor agent → security/license/version/test/tech-debt report in .harness/audits/
 │   ├── plan            planner agent → phased plan (from an audit or free text) in .harness/plans/
@@ -34,13 +37,15 @@ harness/
 │   └── planner          sonnet, read-only: audit/goal → phased plan with sequenced work items
 ├── hooks/hooks.json
 ├── scripts/
-│   ├── task.py           deterministic task bookkeeping CLI (new/get/list/set/note/criteria/branch-name/validate/config)
+│   ├── task.py           deterministic task bookkeeping CLI (new/get/board/where/set/note/criteria/branch-name/
+│   │                     prepare-isolation/validate/config) — reads each task's live copy across branches/worktrees
 │   ├── version.py        deterministic semver CLI (current/next/changelog/sync-manifest/tag) — tags are the source of truth
 │   ├── license_check.py  resolves a package's SPDX license (PyPI/npm/crates.io) and classifies it against dependencies policy
 │   ├── guard_secrets.py  PreToolUse: blocks reading/grepping/editing secrets & git-ignored files, env dumps
 │   ├── guard_git.py      PreToolUse: blocked commands, no push, no commits on protected branches, message format, branch names
+│   │                     (each git call judged in the checkout it acts on — `cd <dir> &&`, `git -C <dir>`)
 │   ├── post_edit.py      PostToolUse: optional formatter on edited files
-│   ├── session_start.py  SessionStart: compact briefing (active task, last progress)
+│   ├── session_start.py  SessionStart: compact briefing (active task, tasks in flight elsewhere, last progress)
 │   └── stop_check.py     Stop: reminder if a task is in progress with uncommitted changes
 ├── rules/              default rules copied into each project's .harness/rules/ (edit them there; includes dependencies.md)
 └── templates/          task.yaml, CLAUDE.snippet.md, progress.md
@@ -74,6 +79,36 @@ Then in any project: `/harness:init`.
 /harness:handoff                                                       # any time you stop mid-task
 /harness:resume                                                        # next session
 ```
+
+### Several tasks at once, and background work
+
+A task's state (status, notes) is committed **on its own branch**, so while it's open, the copy on that
+branch is the live one. `main` still shows it as `todo` until the branch merges. The harness works with
+that instead of hiding it:
+
+```
+/harness:list-tasks                       board across all branches + worktrees: live status, WHERE it lives
+                                           (HERE / worktree <path> / branch <name>), commits ahead of base
+/harness:switch-task TASK-002             commit + note what you have on TASK-001, check out TASK-002 (or
+                                           start it if it's todo). Both stay in_progress; nothing is stashed
+/harness:run-task TASK-003 --background   executor agent works on TASK-003 in its own git worktree
+                                           (.claude/worktrees/…) while you keep going; ⏳ → report when done
+/harness:run-task TASK-003                same isolation, but you wait for the report
+```
+
+- **Isolation:** the executor always runs in a temporary worktree that Claude Code creates
+  (`isolation: worktree`). It switches to the task branch there, commits everything (even unfinished work,
+  with a message that says so), then runs `git switch --detach` to free the branch. It never touches your
+  checkout. `task.py prepare-isolation <id>` checks beforehand that the branch has `harness.yaml`, the rules
+  and the task file committed, and that no other checkout holds the branch.
+- **No forked task history:** `task.py set/note/criteria` refuse to write a task whose live copy is on
+  another branch or worktree, and point you to `/harness:switch-task`. `task.py get` reads the live copy
+  wherever it is.
+- **Limits:** `tasks.wip_limit` (default 3) caps how many tasks are `in_progress` at once, counted across
+  all branches. Dependencies (`depends_on`) count as done only once they're done *on the branch you start
+  from*, i.e. merged into the base.
+- **Questions from a background run:** the executor can't ask you directly. It writes `QUESTION:` notes and
+  reports `NEEDS INPUT`, the main session asks you, and a re-run records your answers as `ANSWER:` notes.
 
 Task file:
 
@@ -147,6 +182,8 @@ computes the next [SemVer](https://semver.org/) version from Conventional Commit
 | Can't start a task (`-> in_progress`) with empty acceptance criteria | `tasks.gates.require_acceptance_criteria_before_start` |
 | Can't start a task whose `depends_on` aren't all `done` | `tasks.gates.require_dependencies_done` |
 | Can't mark a task `done` without a recorded reviewer PASS | `tasks.gates.require_review_pass`, `behavior.review_required` |
+| Can't start more than `wip_limit` tasks at once (counted across all branches/worktrees) | `tasks.wip_limit` |
+| Can't write a task from a checkout that only has a stale copy of it (`task.py` refuses) | — |
 
 Everything else (coding style, when to ask, definition of done) is in `.harness/rules/*.md`, which the agents read and you can edit freely.
 
@@ -156,11 +193,39 @@ Everything else (coding style, when to ask, definition of done) is in `.harness/
 Hooks re-read it on every tool call, so edits apply immediately. `/harness:rules` shows the effective config.
 
 Most useful knobs: `git.base_branch`, `git.commit.types`, `git.commit.require_task_ref`, `checks.test_command`,
-`checks.format_on_edit`, `behavior.execution_mode` (`main` = work in your session, `subagent` = autonomous executor),
+`checks.format_on_edit`, `tasks.wip_limit`, `behavior.execution_mode` (`main` = work in your session,
+`subagent` = executor in an isolated worktree while you wait, `background` = same while you keep working),
 `behavior.review_required`, `models.*`, `versioning.*` (tag pattern, changelog, optional manifest file to sync),
 `dependencies.*` (allowed/review/disallowed licenses, optional vuln scan command).
 
+## Readable replies: the Harness output style
+
+The plugin ships an output style, `harness:Harness`, made for the Claude Code terminal. In the terminal,
+`##` headings and `**bold**` render bold, `` `code` `` is drawn in the accent color, and emoji keep their
+color. Blockquotes render dim. The style uses those signals only for what you need to read:
+
+```
+## ✅ TASK-004 implemented — ready for review
+
+**Done**
+- `GET /health` returns build sha (`api/health.py`)
+- 3 tests added · `pytest -q` → 48 passed
+
+**Next**
+- `/harness:complete-task TASK-004`
+
+## ❓ Needs you
+1. **Expose the sha publicly?** It reveals the deployed version.
+   → Recommend **yes**: it's already in the footer.
+```
+
+Progress notes between tool calls stay one plain line, and anything that needs your decision is always in
+the final **Needs you** section. `/harness:init` offers to turn the style on for the project
+(`"outputStyle": "harness:Harness"` in `.claude/settings.json`). You can also pick it for yourself in
+`/config` → Output style. It takes effect from the next session.
+
 ## Not an MCP server
 
-This is a plugin (markdown + Python hooks); nothing runs in the background. If you later want the task operations
-available to other clients, wrap `scripts/task.py` in a small MCP server — the CLI is already the single source of truth.
+This is a plugin (markdown + Python hooks); there is no daemon. Background work is a Claude Code background
+agent in its own git worktree (see above). If you later want the task operations available to other
+clients, wrap `scripts/task.py` in a small MCP server — the CLI is already the single source of truth.

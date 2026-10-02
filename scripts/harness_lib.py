@@ -8,6 +8,7 @@ import fnmatch
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -21,18 +22,51 @@ PRIORITIES = ["low", "medium", "high", "critical"]
 
 
 # ---------------------------------------------------------------- project ---
-def find_project_root(start: str | Path | None = None) -> Path | None:
-    """Walk up from `start` looking for harness.yaml; fall back to the git root."""
-    cur = Path(start or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()).resolve()
-    for p in [cur, *cur.parents]:
-        if (p / CONFIG_NAME).is_file():
-            return p
+def git_toplevel(path: str | Path) -> Path | None:
+    """Root of the checkout (main tree or linked worktree) containing `path`, or None."""
     try:
-        out = subprocess.run(["git", "-C", str(cur), "rev-parse", "--show-toplevel"],
+        out = subprocess.run(["git", "-C", str(path), "rev-parse", "--show-toplevel"],
                              capture_output=True, text=True, check=True).stdout.strip()
         return Path(out) if out else None
     except Exception:
         return None
+
+
+def find_project_root(start: str | Path | None = None) -> Path | None:
+    """Walk up from `start` looking for harness.yaml, never past the enclosing checkout's root.
+
+    The boundary matters for git worktrees nested inside the project (e.g. the
+    `.claude/worktrees/<name>` checkouts that background agents run in): each one is its own
+    project root, so its branch, task files and .gitignore are the ones that apply — not the
+    main checkout's. Falls back to the checkout root when there is no harness.yaml.
+    """
+    cur = Path(start or os.getcwd()).resolve()
+    if not cur.exists() and os.environ.get("CLAUDE_PROJECT_DIR"):
+        cur = Path(os.environ["CLAUDE_PROJECT_DIR"]).resolve()
+    top = git_toplevel(cur)
+    for p in [cur, *cur.parents]:
+        if (p / CONFIG_NAME).is_file():
+            return p
+        if top and p == top:
+            break
+    return top
+
+
+def nested_checkout_root(root: Path | None, abs_path: Path) -> Path | None:
+    """If `abs_path` is inside a git checkout nested in `root` (a linked worktree such as
+    `.claude/worktrees/x`, or a submodule), return that checkout's root; else None."""
+    if not root:
+        return None
+    try:
+        abs_path.relative_to(root)
+    except ValueError:
+        return None
+    for p in [abs_path, *abs_path.parents]:
+        if p == root:
+            return None
+        if (p / ".git").exists():
+            return p
+    return None
 
 
 def is_harness_project(root: Path | None) -> bool:
@@ -115,6 +149,10 @@ def git(root: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True).stdout.strip()
 
 
+def git_ok(root: Path, *args: str) -> bool:
+    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True).returncode == 0
+
+
 def active_task_id(root: Path | None) -> str | None:
     """Id of the task currently in_progress, via task.py (None if none / not a project)."""
     if not root:
@@ -125,6 +163,69 @@ def active_task_id(root: Path | None) -> str | None:
         return r.stdout.strip() or None
     except Exception:
         return None
+
+
+# ------------------------------------------------------------------ shell ---
+_SEPARATORS = ("&&", "||", ";", "|", "&")
+_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+# git's global options that take a separate value (`git -C dir`, `git -c k=v`, ...)
+_GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
+
+
+def command_segments(cmd: str, cwd: str | Path | None) -> list[tuple[Path, list[str]]]:
+    """Split a shell command on `&& || ; | &` into argv lists, each paired with the directory
+    it runs in — following `cd <dir>` segments, so `cd ../wt && git commit` is attributed to
+    `../wt`. Leading `VAR=value` assignments and subshell parentheses are stripped."""
+    try:
+        tokens = shlex.split(cmd, posix=True)
+    except ValueError:
+        tokens = cmd.split()
+    here = Path(cwd or os.getcwd())
+    segments: list[tuple[Path, list[str]]] = []
+    cur: list[str] = []
+
+    def flush() -> None:
+        nonlocal here
+        argv = [t.strip("()") for t in cur if t.strip("()")]
+        while argv and _ASSIGNMENT.match(argv[0]):
+            argv = argv[1:]
+        if not argv:
+            return
+        if argv[0] in ("cd", "pushd"):
+            target = argv[1] if len(argv) > 1 and argv[1] != "-" else None
+            if target or len(argv) == 1:
+                here = (here / os.path.expanduser(target or "~")).resolve()
+            return
+        segments.append((here, argv))
+
+    for t in tokens:
+        if t in _SEPARATORS:
+            flush()
+            cur = []
+        else:
+            cur.append(t)
+    flush()
+    return segments
+
+
+def git_invocations(cmd: str, cwd: str | Path | None) -> list[tuple[Path, list[str]]]:
+    """Every `git ...` call in a shell command as (directory it acts on, args after the global
+    options). Honors `cd`, `git -C <dir>` and skips `-c k=v`/`--git-dir=...` style options."""
+    out = []
+    for here, argv in command_segments(cmd, cwd):
+        if argv[0] != "git":
+            continue
+        target, args, i = here, argv[1:], 0
+        while i < len(args) and args[i].startswith("-"):
+            if args[i] == "-C" and i + 1 < len(args):
+                target = (target / os.path.expanduser(args[i + 1])).resolve()
+                i += 2
+            elif args[i] in _GIT_OPTS_WITH_VALUE and i + 1 < len(args):
+                i += 2
+            else:
+                i += 1
+        out.append((target, args[i:]))
+    return out
 
 
 # ------------------------------------------------------------------ hooks ---

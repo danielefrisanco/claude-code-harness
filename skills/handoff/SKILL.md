@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Write a handoff before ending a session or when context is getting long — progress note in the task, entry in the progress log, and a commit — so the next session can resume without re-discovering anything.
+description: Write a handoff before ending a session, when context is getting long, or before switching to another task — progress note in the task, entry in the progress log, and a commit — so the next session can resume without re-discovering anything.
 allowed-tools: Bash(git *) Bash(python3 *) Read Edit Write
 ---
 

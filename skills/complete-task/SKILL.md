@@ -9,7 +9,9 @@ Complete task: $ARGUMENTS
 
 Tool: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/task.py"` (`TASK`).
 
-1. `TASK get <id>`: status must be `in_progress` or `review`; current branch must be its `branch`.
+1. `TASK where <id>`: status must be `in_progress` or `review`, and `checkout` must be this checkout (current
+   branch = its `branch`). If it's checked out in another worktree, a background executor may still be running —
+   stop and say so; if it's only on its branch, offer `/harness:switch-task <id>` first.
    Working tree must be clean — if not, tell the user to `/harness:commit` first (offer to do it).
 2. Run `checks.test_command` and `checks.lint_command` (from `TASK config checks`) if set. On failure: stop, show the output,
    keep the task `in_progress`.
