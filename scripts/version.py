@@ -85,7 +85,8 @@ def last_tag(ctx: Ctx) -> tuple[str, tuple[int, int, int]] | None:
 
 def commits_since(ctx: Ctx, tag: str | None) -> list[dict]:
     rng = f"{tag}..HEAD" if tag else "HEAD"
-    raw = git(ctx.root, "log", rng, "--format=%H%x01%s%x01%b%x02")
+    # merge commits only join history; the commits they bring in are listed on their own
+    raw = git(ctx.root, "log", "--no-merges", rng, "--format=%H%x01%s%x01%b%x02")
     out = []
     for chunk in filter(None, raw.split("\x02")):
         parts = chunk.strip("\n").split("\x01", 2)
@@ -186,12 +187,35 @@ def render_changelog_section(version: str, commits: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
+UNRELEASED_RE = re.compile(r"^## \[Unreleased\][^\n]*\n(?P<body>.*?)(?=^## |\Z)", re.M | re.S)
+
+
+def release_unreleased(text: str, version: str) -> str | None:
+    """Keep a Changelog: a non-empty `## [Unreleased]` section becomes the release's section, under a
+    fresh empty `## [Unreleased]` heading. Returns None when there are no Unreleased notes."""
+    m = UNRELEASED_RE.search(text)
+    if not m or not m.group("body").strip():
+        return None
+    section = f"## [Unreleased]\n\n## [{version}] - {dt.date.today().isoformat()}\n{m.group('body').strip()}\n\n"
+    return text[:m.start()] + section + text[m.end():]
+
+
 def cmd_changelog(ctx: Ctx, a) -> None:
     lt = last_tag(ctx)
     commits = commits_since(ctx, lt[0] if lt else None)
     section = render_changelog_section(a.version, commits)
+    existing = ctx.changelog_file.read_text() if ctx.changelog_file.is_file() else ""
+    released = release_unreleased(existing, a.version)
     if not a.write:
+        if released is not None:
+            body = UNRELEASED_RE.search(existing).group("body").strip()
+            section = f"## [{a.version}] - {dt.date.today().isoformat()}\n{body}\n" \
+                      f"(from the [Unreleased] notes in {ctx.changelog_file.name})\n"
         print(section)
+        return
+    if released is not None:
+        ctx.changelog_file.write_text(released)
+        print(f"wrote {ctx.changelog_file.relative_to(ctx.root)} (released the [Unreleased] notes)")
         return
     header = "# Changelog\n\nAll notable changes to this project are documented here.\n" \
              "Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), " \
@@ -199,8 +223,10 @@ def cmd_changelog(ctx: Ctx, a) -> None:
     if ctx.changelog_file.is_file():
         existing = ctx.changelog_file.read_text()
         if existing.startswith("# Changelog"):
-            # insert after the intro block, before the first "## " entry (or at end)
-            idx = existing.find("\n## ")
+            # insert after the intro block (and an empty [Unreleased] heading), before the first
+            # release entry, or at the end
+            m = re.search(r"\n## (?!\[Unreleased\])", existing)
+            idx = m.start() if m else -1
             existing = existing if idx == -1 else existing[:idx] + "\n" + section + "\n" + existing[idx + 1:]
             if idx == -1:
                 existing = existing.rstrip() + "\n\n" + section

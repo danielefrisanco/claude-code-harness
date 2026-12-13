@@ -10,6 +10,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), version
   code or test changes. Commits on a spike task use `docs`, `chore` or `test`; `spike` is not a commit type.
 - Communication rules: never assume (check in code, docs or by running it, else say it's unverified or ask),
   and split long commands given to the user over lines with trailing backslashes.
+### Fixed
+- `version.py` skips merge commits: a merged PR no longer shows up as a changelog entry or counts as a patch bump.
+- `version.py changelog --write` releases a hand-written `## [Unreleased]` section as the new version (Keep a
+  Changelog) instead of adding a generated section above it; an empty `[Unreleased]` heading stays on top.
 
 ## [0.2.0] - 2026-10-02
 ### Added

@@ -17,7 +17,8 @@ Tool: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/version.py"` (`VER`).
    since the last tag (only chore/docs/etc.) and stop — don't tag.
 4. Show the user: current → next version, the bump reason, and the commit list. Confirm before
    writing anything, unless they already said to proceed without asking.
-5. `VER changelog --version <next> --write` to prepend the Keep a Changelog section.
+5. `VER changelog --version <next> --write` to prepend the Keep a Changelog section. If CHANGELOG.md has
+   `## [Unreleased]` notes, they become the release's section instead of one generated from commits.
 6. If `versioning.manifest_file` is set (`TASK config versioning.manifest_file`):
    `VER sync-manifest --version <next>`.
 7. Stage exactly the changelog (and manifest file, if any) and commit:
