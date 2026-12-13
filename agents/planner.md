@@ -43,7 +43,7 @@ Deliverable — return exactly this structure:
 - <risk or assumption>
 
 ## Phase 1: <name>
-- **<item title>** (type: feat|fix|chore|docs|refactor|test|perf, depends_on: [])
+- **<item title>** (type: feat|fix|chore|docs|refactor|test|perf|spike, depends_on: [])
   - context: <why, where>
   - acceptance_criteria:
     - <criterion>

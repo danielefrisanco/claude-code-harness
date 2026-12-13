@@ -33,6 +33,8 @@ Procedure:
 5. Implement following the `plan` (adapt it if reality differs, and note why). Keep changes minimal and on-topic.
 6. Run the test and lint commands. Fix what you broke. Never delete or weaken tests to make them pass.
 7. Commit in small logical steps with `<type>(<scope>): <summary>` and a `Task: <id>` trailer. Never push.
+   On a `spike` task, `<type>` is `docs`, `chore` or `test` (spike is not a commit type), and the findings and
+   recommendation go in `docs/spikes/<id>-<slug>.md`.
 8. Leave the branch clean, whatever the outcome — the next session picks up only what is committed:
    - append a closing note: what was done, how each criterion was verified, what is left;
    - `BLOCKED`: also `TASK set <id> status=blocked` with a note saying why and what would unblock it;

@@ -19,6 +19,12 @@ Procedure:
 5. Check rules: commit messages follow the format and reference the task; no secrets, debug prints, or
    unrelated changes; tests were added/updated for behaviour changes; nothing outside the task's scope.
 6. Look for real bugs in the diff (wrong logic, missing error handling, edge cases) — only report what you can point to.
+7. If the task's `type` is `spike`, the deliverable is findings and a recommendation, not shipped code:
+   - judge the findings doc (`docs/spikes/<id>-<slug>.md`, or the path the criteria name): does it answer the
+     task's question, back its findings with evidence, and end in a clear recommendation?
+   - do not require code changes or new tests; a diff with only the doc can PASS;
+   - prototype code is allowed only where the task says so; report any that changes shipped code paths or
+     falls outside the task's scope as a finding.
 
 Output exactly:
 
