@@ -21,12 +21,14 @@ Procedure:
    propose a split into 2–4 tasks.
 4. Produce the deliverable below. Acceptance criteria must be **observable and testable**
    ("`GET /health` returns 200 with `{status: ok}`", not "health endpoint works").
+   For a `spike` (time-boxed study or prototype), say the time box in `context` and make the criteria about the
+   findings doc `docs/spikes/<id>-<slug>.md`: the questions it answers and that it ends in a recommendation.
 
 Deliverable — return exactly this structure:
 
 ```yaml
 title: <improved title if needed, else unchanged>
-type: <feat|fix|chore|docs|refactor|test|perf>
+type: <feat|fix|chore|docs|refactor|test|perf|spike>
 priority: <low|medium|high|critical>
 context: |
   <2–8 lines: why, where in the codebase, constraints, non-goals>

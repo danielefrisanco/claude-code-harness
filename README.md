@@ -115,7 +115,7 @@ Task file:
 ```yaml
 id: TASK-001
 title: Add a /health endpoint returning build sha
-type: feat
+type: feat                   # feat | fix | chore | docs | refactor | test | perf | spike
 status: in_progress          # todo | in_progress | review | done | blocked | cancelled
 priority: medium
 created: 2026-09-18
@@ -132,6 +132,11 @@ notes:
   - at: 2026-09-18 11:40
     text: started on task/001-add-a-health-endpoint
 ```
+
+A `spike` is a time-boxed study or prototype whose deliverable is findings and a recommendation, not
+shipped code. Its findings go in a committed doc, `docs/spikes/<id>-<slug>.md`, named in its acceptance
+criteria; the reviewer judges that doc and does not require code or test changes. `spike` is a task type
+only: commits on a spike task use `docs`, `chore` or `test`.
 
 `git log -- tasks/TASK-001-*.yaml` is the task's full history.
 

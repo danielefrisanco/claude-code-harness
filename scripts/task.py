@@ -40,7 +40,7 @@ import yaml
 from harness_lib import (CONFIG_NAME, PRIORITIES, STATUSES, cfg_get, find_project_root, git, git_ok,
                          load_config)
 
-TASK_TYPES = ["feat", "fix", "chore", "docs", "refactor", "test", "perf"]
+TASK_TYPES = ["feat", "fix", "chore", "docs", "refactor", "test", "perf", "spike"]
 REQUIRED = ["id", "title", "status"]
 FIELD_ORDER = ["id", "title", "type", "status", "priority", "created", "updated", "branch",
                "depends_on", "context", "acceptance_criteria", "plan", "notes"]
