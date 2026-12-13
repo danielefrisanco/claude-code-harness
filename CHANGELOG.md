@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), version
 - `spike` task type: a time-boxed study or prototype whose deliverable is findings and a recommendation in
   `docs/spikes/<id>-<slug>.md`, not shipped code. The reviewer judges the findings doc and does not require
   code or test changes. Commits on a spike task use `docs`, `chore` or `test`; `spike` is not a commit type.
+- Communication rules: never assume (check in code, docs or by running it, else say it's unverified or ask),
+  and split long commands given to the user over lines with trailing backslashes.
 
 ## [0.2.0] - 2026-10-02
 ### Added
