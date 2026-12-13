@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.3.0] - 2026-12-13
 ### Added
 - `spike` task type: a time-boxed study or prototype whose deliverable is findings and a recommendation in
   `docs/spikes/<id>-<slug>.md`, not shipped code. The reviewer judges the findings doc and does not require
